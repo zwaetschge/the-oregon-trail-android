@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.1.1 (2026-12-13) — Galaxy Tab S8 Ultra Hardware Verification & Adreno 730 Fixes
+
+- **Real ARM64 Android Hardware Verified (Samsung Galaxy Tab S8 Ultra `SM-X900`, Adreno 730, Android 16):**
+  - **59.0–59.5 FPS** across EULA, Title Screen, Intro, Prologue Select, and Main Menu (`~700 MB RSS`).
+  - **56.1–59.3 FPS** in live 3D Prologue gameplay (`GREENHORNS` → `HOLY MOSES · Mar 6, 1849`, `1280x800`, `~770 MB RSS`, 50th percentile GPU `2 ms`).
+  - Verified touch pass-through, `Pad` overlay toggle, SD-card game data detection, and clean background/resume Vulkan surface re-attachment.
+- **Adreno 730 DXVK Native `BGRA8_TYPELESS` + UAV Fix (`gfx/dxvk/prepare.py`):**
+  - Added `VK_FORMAT_R8G8B8A8_UNORM` to the BGRA8 typeless format family with `VK_IMAGE_CREATE_EXTENDED_USAGE_BIT`, updated `CheckViewCompatibility`, and remapped unsupported `BGRA8_UNORM` UAV views to `R8G8B8A8_UNORM`, fixing `CreateTexture2D` / `CreateUnorderedAccessView` `E_INVALIDARG` on stock Adreno Vulkan drivers.
+- **Android FUSE/exFAT Boot-Speed Fix (`runtime/src/k32_file.c`):**
+  - Skipped redundant `ci_resolve()` directory walks under Android `/storage/` and `/sdcard/`, fixing a 3+ minute startup stall on SD-card FUSE storage.
+- **Shared XAudio2.9 + WASAPI Master Mixer & `MSVCP140` Stream Read Support (`runtime/src/xaudio2.c`, `runtime/src/wasapi.c`, `runtime/src/ue5_compat.c`):**
+  - Merged WASAPI (`VoxSoundSystem`) and XAudio2.9 into a single 48 kHz AAudio master mixer (`0` underruns, `0` starved) and implemented virtual `basic_istream` / `basic_streambuf` read/seek dispatch.
+  - *Known issue:* Gameloft `VoxSoundSystem` currently writes `0.000` peak buffers (silent) despite active 48.0 kHz streaming; tracked for v0.1.2.
+- **Launcher Polish (`android/`):**
+  - Added official clickable transparent **Plum Productions** logo (`res/drawable-nodpi/plum_productions_logo.png`) and accurate `SD Card` / `SD-Karte` source indicator.
+  - Bumped `versionCode` to `2` (`out/TheOregonTrail-Android-Lazy-0.1.1.apk`, 5.2 MiB, same release keystore for in-place upgrades).
+
 ## 0.1.0 (2026-12-13) — Initial Dual-Mode Android Port (Clean-Room Lazy JIT + Self-Build AOT)
 
 - **Clean-Room Dual-Mode Build (`./build.sh --lazy` & `./build.sh "/path/to/The Oregon Trail"`):**

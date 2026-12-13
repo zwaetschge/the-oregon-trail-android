@@ -9,10 +9,12 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.TypedValue;
+import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.CheckBox;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
@@ -212,17 +214,40 @@ public class Launcher extends Activity {
         col.setPadding(dp(32), dp(28), dp(32), dp(28));
         col.setBackgroundColor(Color.rgb(18, 24, 20));
 
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setPadding(0, 0, 0, dp(16));
+
+        LinearLayout titleCol = new LinearLayout(this);
+        titleCol.setOrientation(LinearLayout.VERTICAL);
         TextView title = new TextView(this);
         title.setText(R.string.app_name);
         title.setTextColor(Color.rgb(232, 184, 109));
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 34);
         title.setTypeface(Typeface.DEFAULT_BOLD);
-        col.addView(title);
+        titleCol.addView(title);
         TextView sub = new TextView(this);
         sub.setText(getString(BuildConfig.LAZY_JIT ? R.string.subtitle_lazy : R.string.subtitle_aot, BuildConfig.VERSION_NAME));
         sub.setTextColor(Color.rgb(168, 184, 172));
-        sub.setPadding(0, 0, 0, dp(20));
-        col.addView(sub);
+        titleCol.addView(sub);
+        header.addView(titleCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        ImageView plumLogo = new ImageView(this);
+        plumLogo.setImageResource(R.drawable.plum_productions_logo);
+        plumLogo.setAdjustViewBounds(true);
+        plumLogo.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        plumLogo.setMaxHeight(dp(64));
+        plumLogo.setContentDescription(getString(R.string.cd_plum_logo));
+        plumLogo.setOnClickListener(v -> {
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/zwaetschge")));
+            } catch (Exception ignored) { }
+        });
+        LinearLayout.LayoutParams logoLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(64));
+        logoLp.leftMargin = dp(12);
+        header.addView(plumLogo, logoLp);
+        col.addView(header);
 
         status = new TextView(this);
         status.setTextColor(Color.rgb(232, 238, 232));
@@ -341,9 +366,12 @@ public class Launcher extends Activity {
         if (pack != null && importer == null) { unpack(pack, pack::delete); return; }
         play.setEnabled(ok);
         if (ok) {
-            String src = getString(gameDir(this).equals(importDir(this))
-                    ? R.string.status_source_imported : R.string.status_source_hub);
-            status.setText(getString(R.string.status_data_found, src));
+            File gdir = gameDir(this);
+            File obb = obbDir(this);
+            int srcRes = gdir.equals(importDir(this))
+                    ? R.string.status_source_imported
+                    : (obb != null && gdir.equals(obb) ? R.string.status_source_hub : R.string.status_source_sd);
+            status.setText(getString(R.string.status_data_found, getString(srcRes)));
         } else {
             status.setText(R.string.status_no_data);
         }

@@ -337,6 +337,21 @@ void w64_slotstat_report(uint64_t frames)
     memset(g_slot_calls, 0, W64_SENT_SLOTS * sizeof *g_slot_calls);
 }
 
+void w64_dump_threads(void)
+{
+    w64_log("[watchdog] dumping %d registered guest threads:", g_nthreads);
+    for (int i = 0; i < g_nthreads; i++) {
+        treg_t *t = &g_threads[i];
+        if (!t->c) continue;
+        int64_t sl = t->slot;
+        const char *sn = (sl >= 0 && sl < (int64_t)W64_SENT_SLOTS && g_slots[sl].name) ? g_slots[sl].name : "(guest)";
+        uint64_t rsp = t->c->rsp;
+        uint64_t ret0 = (rsp > 0x10000) ? rd64(rsp) : 0;
+        w64_log("  thr[%d] tid=%llu slot=%s rip=%#llx [rsp]=%#llx",
+                i, (unsigned long long)t->tid, sn, (unsigned long long)t->c->rip, (unsigned long long)ret0);
+    }
+}
+
 /* ---- cooperative SuspendThread (the IL2CPP Boehm GC stops the world with it) ----
  * Lifted code keeps registers in host locals between calls, so another thread's guest state is
  * only exact at a call into the runtime. A suspended thread therefore stops at its next import

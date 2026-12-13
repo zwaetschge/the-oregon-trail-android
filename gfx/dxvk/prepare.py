@@ -868,6 +868,79 @@ replace("src/vulkan/vulkan_loader.cpp",
         "  }\n")
 replace("src/vulkan/vulkan_loader.cpp", "dxvk::vk::GetInstanceProcAddr(", "dxvk::vk::GetInstanceProcAddrFn()(", count=0)
 
+# ---- Mobile/Adreno stock Vulkan: B8G8R8A8_TYPELESS + UAV (STORAGE_IMAGE) fallback --------------
+# Qualcomm Adreno 730 stock Vulkan drivers do not advertise VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT
+# on VK_FORMAT_B8G8R8A8_UNORM. UE4 creates 512x512 DXGI_FORMAT_B8G8R8A8_TYPELESS textures with
+# RTV | SRV | UAV flags. Include VK_FORMAT_R8G8B8A8_UNORM in formatFamily, enable
+# VK_IMAGE_CREATE_EXTENDED_USAGE_BIT, validate UAV views against R8G8B8A8_UNORM, and remap
+# unsupported BGRA8 UAV image views to R8G8B8A8_UNORM so Vulkan stays 100% spec-valid on Adreno 730.
+replace("src/d3d11/d3d11_texture.cpp",
+        "      if (formatBase.Format != formatInfo.Format\n"
+        "       && formatBase.Format != VK_FORMAT_UNDEFINED) {\n"
+        "        formatFamily.Add(formatBase.Format);\n"
+        "        formatFamily.Add(formatInfo.Format);\n"
+        "      }\n",
+        "      if (formatBase.Format != formatInfo.Format\n"
+        "       && formatBase.Format != VK_FORMAT_UNDEFINED) {\n"
+        "        formatFamily.Add(formatBase.Format);\n"
+        "        formatFamily.Add(formatInfo.Format);\n"
+        "      }\n"
+        "      if (formatInfo.Format == VK_FORMAT_B8G8R8A8_UNORM\n"
+        "       && !CheckFormatFeatureSupport(VK_FORMAT_B8G8R8A8_UNORM, VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT)) {\n"
+        "        formatFamily.Add(VK_FORMAT_B8G8R8A8_UNORM);\n"
+        "        formatFamily.Add(VK_FORMAT_R8G8B8A8_UNORM);\n"
+        "      }\n")
+replace("src/d3d11/d3d11_texture.cpp",
+        "    // Some image formats (i.e. the R32G32B32 ones) are\n"
+        "    // only supported with linear tiling on most GPUs\n"
+        "    if (!CheckImageSupport(&imageInfo, VK_IMAGE_TILING_OPTIMAL))\n"
+        "      imageInfo.tiling = VK_IMAGE_TILING_LINEAR;\n",
+        "    // On mobile Vulkan drivers (e.g. Adreno 730), formats like B8G8R8A8_UNORM lack\n"
+        "    // STORAGE_IMAGE_BIT. Allow EXTENDED_USAGE_BIT on mutable UAV images before falling\n"
+        "    // back to linear tiling or dropping STORAGE_BIT.\n"
+        "    if ((m_desc.BindFlags & D3D11_BIND_UNORDERED_ACCESS)\n"
+        "     && !CheckImageSupport(&imageInfo, VK_IMAGE_TILING_OPTIMAL)) {\n"
+        "      if (imageInfo.flags & VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT)\n"
+        "        imageInfo.flags |= VK_IMAGE_CREATE_EXTENDED_USAGE_BIT;\n"
+        "      if (!CheckImageSupport(&imageInfo, VK_IMAGE_TILING_OPTIMAL)) {\n"
+        "        Logger::warn(str::format(\"D3D11: Dropping STORAGE_BIT for unsupported UAV format \", m_desc.Format));\n"
+        "        imageInfo.usage &= ~VK_IMAGE_USAGE_STORAGE_BIT;\n"
+        "      }\n"
+        "    }\n"
+        "    // Some image formats (i.e. the R32G32B32 ones) are\n"
+        "    // only supported with linear tiling on most GPUs\n"
+        "    if (!CheckImageSupport(&imageInfo, VK_IMAGE_TILING_OPTIMAL))\n"
+        "      imageInfo.tiling = VK_IMAGE_TILING_LINEAR;\n")
+replace("src/d3d11/d3d11_texture.cpp",
+        "      VkFormatFeatureFlags features = GetImageFormatFeatures(BindFlags);\n"
+        "      \n"
+        "      if (!CheckFormatFeatureSupport(viewFormat.Format, features))\n"
+        "        return false;\n",
+        "      VkFormatFeatureFlags features = GetImageFormatFeatures(BindFlags);\n"
+        "      if ((BindFlags & D3D11_BIND_UNORDERED_ACCESS)\n"
+        "       && viewFormat.Format == VK_FORMAT_B8G8R8A8_UNORM\n"
+        "       && !CheckFormatFeatureSupport(viewFormat.Format, features)) {\n"
+        "        viewFormat.Format = VK_FORMAT_R8G8B8A8_UNORM;\n"
+        "      }\n"
+        "      if (!CheckFormatFeatureSupport(viewFormat.Format, features))\n"
+        "        return false;\n")
+replace("src/d3d11/d3d11_view_uav.cpp",
+        "      DxvkImageViewCreateInfo viewInfo;\n"
+        "      viewInfo.format  = formatInfo.Format;\n"
+        "      viewInfo.aspect  = formatInfo.Aspect;\n"
+        "      viewInfo.swizzle = formatInfo.Swizzle;\n"
+        "      viewInfo.usage   = VK_IMAGE_USAGE_STORAGE_BIT;\n",
+        "      DxvkImageViewCreateInfo viewInfo;\n"
+        "      viewInfo.format  = formatInfo.Format;\n"
+        "      viewInfo.aspect  = formatInfo.Aspect;\n"
+        "      viewInfo.swizzle = formatInfo.Swizzle;\n"
+        "      viewInfo.usage   = VK_IMAGE_USAGE_STORAGE_BIT;\n"
+        "      if (viewInfo.format == VK_FORMAT_B8G8R8A8_UNORM) {\n"
+        "        auto fp = pDevice->GetDXVKDevice()->adapter()->formatProperties(viewInfo.format);\n"
+        "        if (!(fp.optimalTilingFeatures & VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT))\n"
+        "          viewInfo.format = VK_FORMAT_R8G8B8A8_UNORM;\n"
+        "      }\n")
+
 (args.output / "version.h").write_text('#define DXVK_VERSION "native-1.9.2b-hp-android"\n')
 (args.output / "PINNED_REVISION").write_text(PIN + "\n")
 (args.output / "PREPARE_SHA256").write_text(hashlib.sha256(pathlib.Path(__file__).read_bytes()).hexdigest() + "\n")

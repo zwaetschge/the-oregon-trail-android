@@ -79,8 +79,11 @@ typedef struct {
     pthread_mutex_t mu;
     pthread_t pump;
     float volume;
+    uint32_t dbg_getbuf, dbg_relbuf, dbg_relframes, dbg_silent;
+    uint32_t ev_accum;
 } client_t;
 static client_t *g_client;          /* render client/clock/volume objects point here */
+extern int w64_xaudio2_mixer_active(void) __attribute__((weak));
 typedef struct { obj_t o; client_t *cl; } sub_t;
 
 static uint64_t mkvtbl(const char **names, w64_fn *fns, int n)
@@ -261,12 +264,28 @@ static void IsFormatSupported_(CPU *c)        /* (this, mode, fmt, closest**) */
 }
 static void GetMixFormat_(CPU *c) { uint8_t *w = malloc(40); write_mixfmt(w); wr64(A(1), (uint64_t)(uintptr_t)w); RET(S_OK_); }
 static void GetDevicePeriod_(CPU *c) { if (A(1)) wr64(A(1), 100000); if (A(2)) wr64(A(2), 30000); RET(S_OK_); }
-static void Start_(CPU *c) { client_t *cl = AP(0); cl->started = 1; RET(S_OK_); }
-static void Stop_(CPU *c) { client_t *cl = AP(0); cl->started = 0; RET(S_OK_); }
+static void Start_(CPU *c)
+{
+    client_t *cl = AP(0);
+    cl->started = 1;
+    static int nlog;
+    if (nlog++ < 8) w64_log("[wasapi] Start (buf=%u period=%u fill=%u)", cl->buf_frames, cl->period_frames, cl->fill);
+    RET(S_OK_);
+}
+static void Stop_(CPU *c)
+{
+    client_t *cl = AP(0);
+    cl->started = 0;
+    static int nlog;
+    if (nlog++ < 8) w64_log("[wasapi] Stop (fill=%u)", cl->fill);
+    RET(S_OK_);
+}
 static void Reset_(CPU *c)
 {
     client_t *cl = AP(0);
     pthread_mutex_lock(&cl->mu); cl->rd = cl->wr = cl->fill = 0; cl->played = 0; pthread_mutex_unlock(&cl->mu);
+    static int nlog;
+    if (nlog++ < 8) w64_log("[wasapi] Reset");
     RET(S_OK_);
 }
 static void SetEventHandle_(CPU *c) { client_t *cl = AP(0); cl->event = A(1); RET(S_OK_); }
@@ -309,6 +328,7 @@ static void GetBuffer_(CPU *c)                /* (this, frames, BYTE**) */
         if (cl->stage_n < need) { free(cl->stage); cl->stage = malloc(need); cl->stage_n = need; }
         p = (uint64_t)(uintptr_t)cl->stage;
     }
+    cl->dbg_getbuf++;
     pthread_mutex_unlock(&cl->mu);
     wr64(A(2), p);
     RET(S_OK_);
@@ -318,6 +338,9 @@ static void ReleaseBuffer_(CPU *c)            /* (this, frames, flags) */
     client_t *cl = ((sub_t *)AP(0))->cl;
     uint32_t n = AU(1), fl = AU(2);
     pthread_mutex_lock(&cl->mu);
+    cl->dbg_relbuf++;
+    cl->dbg_relframes += n;
+    if (fl & 2) cl->dbg_silent++;
     if (n > cl->buf_frames - cl->fill) n = cl->buf_frames - cl->fill;
     for (uint32_t i = 0; i < n; i++) {
         uint8_t *dst = cl->ring + (size_t)((cl->wr + i) % cl->buf_frames) * cl->frame_bytes;
@@ -346,15 +369,88 @@ static void GetMasterVolume_(CPU *c) { client_t *cl = ((sub_t *)AP(0))->cl; floa
 static void SetMute_(CPU *c) { RET(S_OK_); }
 static void GetMute_(CPU *c) { wr32(A(1), 0); RET(S_OK_); }
 
+int w64_wasapi_is_started(void)
+{
+    client_t *cl = g_client;
+    return (cl && cl->inited && cl->started) ? 1 : 0;
+}
+
+int w64_wasapi_mix_add(float *mix_stereo, int nframes)
+{
+    client_t *cl = g_client;
+    if (!cl || !cl->inited || !cl->started || nframes <= 0) return 0;
+    uint32_t n = (uint32_t)nframes;
+    pthread_mutex_lock(&cl->mu);
+    uint32_t take = cl->fill < n ? cl->fill : n;
+    float local_peak = 0.0f;
+    for (uint32_t i = 0; i < take; i++) {
+        const uint8_t *f = cl->ring + (size_t)((cl->rd + i) % cl->buf_frames) * cl->frame_bytes;
+        float l = 0.0f, r = 0.0f;
+        if (cl->fmt_float) {
+            memcpy(&l, f, 4);
+            if (cl->fmt_ch > 1) memcpy(&r, f + 4, 4); else r = l;
+        } else {
+            int16_t a = 0, b = 0;
+            memcpy(&a, f, 2);
+            if (cl->fmt_ch > 1) memcpy(&b, f + 2, 2); else b = a;
+            l = a * (1.0f / 32768.0f);
+            r = b * (1.0f / 32768.0f);
+        }
+        l *= cl->volume;
+        r *= cl->volume;
+        float al = l < 0 ? -l : l, ar = r < 0 ? -r : r;
+        if (al > local_peak) local_peak = al;
+        if (ar > local_peak) local_peak = ar;
+        mix_stereo[2 * i + 0] += l;
+        mix_stereo[2 * i + 1] += r;
+    }
+    cl->rd = (cl->rd + take) % cl->buf_frames;
+    cl->fill -= take;
+    cl->played += n;
+    cl->ev_accum += n;
+    uint64_t ev = 0;
+    if (cl->event && cl->ev_accum >= cl->period_frames) {
+        cl->ev_accum %= cl->period_frames;
+        ev = cl->event;
+    }
+    uint32_t gb = cl->dbg_getbuf, rb = cl->dbg_relbuf, rf = cl->dbg_relframes, sf = cl->dbg_silent;
+    float vol = cl->volume;
+    pthread_mutex_unlock(&cl->mu);
+    if (ev) w64_sem_release(ev);
+
+    static float s_peak;
+    static unsigned long s_frames, s_starved;
+    static uint32_t last_gb, last_rb, last_rf, last_sf;
+    if (local_peak > s_peak) s_peak = local_peak;
+    if (take < n) s_starved++;
+    s_frames += n;
+    if (s_frames >= (unsigned long)RATE * 10ul) {
+        w64_log("[wasapi] last 10s (shared): peak %.3f, starved %lu, getbuf %u, relbuf %u (%u fr, silent %u), vol %.2f",
+                s_peak, s_starved, gb - last_gb, rb - last_rb, rf - last_rf, sf - last_sf, vol);
+        s_peak = 0.0f; s_frames = 0; s_starved = 0;
+        last_gb = gb; last_rb = rb; last_rf = rf; last_sf = sf;
+    }
+    return 1;
+}
+
 /* ---- the pump: one period every 10 ms to the sink, then the client's event ---- */
 static void *pump_thread(void *arg)
 {
     client_t *cl = arg;
+    if (w64_xaudio2_mixer_active && w64_xaudio2_mixer_active()) {
+        w64_log("[wasapi] routing into shared XAudio2/AAudio master mixer");
+        return NULL;
+    }
     int have_sink = w64_audio_sink_open(RATE, CH) == 0;
     w64_log("[wasapi] output %s", have_sink ? "to the platform sink" : "discarded (no sink)");
     float *out = malloc(sizeof(float) * CH * cl->period_frames);
     struct timespec next; clock_gettime(CLOCK_MONOTONIC, &next);
     for (;;) {
+        if (w64_xaudio2_mixer_active && w64_xaudio2_mixer_active()) {
+            w64_log("[wasapi] handing off to shared XAudio2/AAudio master mixer");
+            free(out);
+            return NULL;
+        }
         next.tv_nsec += 10000000;
         if (next.tv_nsec >= 1000000000) { next.tv_nsec -= 1000000000; next.tv_sec++; }
         /* with a sink, keep ~40 ms queued there instead of following the clock blindly */
@@ -381,7 +477,7 @@ static void *pump_thread(void *arg)
         pthread_mutex_unlock(&cl->mu);
         if (have_sink && cl->started) w64_audio_sink_write(out, (int)n);
         if (ev && cl->started) w64_sem_release(ev);
-        /* level meter for the log: peak and underruns over ~10 s (is FMOD producing sound?) */
+        /* level meter for the log: peak and underruns over ~10 s (is audio producing sound?) */
         {
             static float peak; static unsigned blocks, starved;
             for (uint32_t i = 0; i < 2 * n; i++) { float a = out[i] < 0 ? -out[i] : out[i]; if (a > peak) peak = a; }

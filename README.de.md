@@ -4,15 +4,16 @@ Clean-Room Win64 Static/Lazy-Recompilation-Runtime für **The Oregon Trail** (Ga
 
 > **Rechtlicher Hinweis (Clean-Room):** Dieses Repository und die vorgefertigte Lazy-JIT-APK enthalten **keine** urheberrechtlich geschützten Spieldateien, keinen gelifteten Spielcode, keine Assets und keine Schlüssel. Du benötigst deine eigene legal erworbene PC-Kopie von *The Oregon Trail* (Steam oder DRM-frei).
 
-![Prolog-Gameplay](docs/shot_gameplay.png)
-![Hauptmenü](docs/shot_menu.png)
+![Galaxy Tab S8 Ultra 3D-Gameplay](docs/shot_tabs8_gameplay.jpg)
+![Galaxy Tab S8 Ultra Hauptmenü](docs/shot_tabs8_menu.jpg)
+![Galaxy Tab S8 Ultra Launcher](docs/shot_tabs8_launcher.jpg)
 
 ---
 
 ## Zwei Wege auf Android (Dual-Mode)
 
 ### 1. Vorgefertigte Clean-Room Lazy-JIT-APK (Sofort auf dem Gerät)
-Lade `TheOregonTrail-Android-Lazy-0.1.0.apk` aus den Releases herunter (oder baue mit `./build.sh --lazy`).
+Lade `TheOregonTrail-Android-Lazy-0.1.1.apk` aus den Releases herunter (oder baue mit `./build.sh --lazy`).
 - Enthält **0** geliftete Spielsymbole und **0** Spiel-Assets.
 - Kompiliert x86-64-`.pdata`-Funktionen direkt auf dem Gerät per Cranelift in nativen ARM64-Maschinencode inkl. persistentem Disk-Cache (`user/jit_cache/otjit-v1-aarch64-<sha16>.bin`) für schnelle Folgestarts.
 - Importiere deine eigene PC-Kopie (~1,0 GB) direkt auf dem Android-Gerät per:
@@ -32,8 +33,8 @@ Kompiliere dir auf Linux, macOS oder Windows (WSL2 / Docker Desktop) eine native
 ```
 
 Ausgaben landen in `out/` zusammen mit `out/SHA256SUMS.txt`:
-- `out/TheOregonTrail-Android-Lazy-0.1.0.apk`
-- `out/TheOregonTrail-Android-AOT-0.1.0.apk`
+- `out/TheOregonTrail-Android-Lazy-0.1.1.apk`
+- `out/TheOregonTrail-Android-AOT-0.1.1.apk`
 
 ---
 

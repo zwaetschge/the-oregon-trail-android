@@ -15,6 +15,8 @@ extern int  w64_audio_sink_open(int rate, int channels);
 extern void w64_audio_sink_write(const float *frames, int n);
 extern int  w64_audio_sink_queued(void);
 extern int  w64_audio_sink_dev_frames(void) __attribute__((weak));
+extern int  w64_wasapi_is_started(void) __attribute__((weak));
+extern int  w64_wasapi_mix_add(float *mix_stereo, int nframes) __attribute__((weak));
 
 #define XA_RATE 48000
 #define XA_MAX_VOICES 128
@@ -200,7 +202,8 @@ static void *xa_mixer_thread(void *arg)
             }
         }
 
-        if (data_voices == 0) {
+        int wasapi_active = (w64_wasapi_is_started && w64_wasapi_is_started()) ? 1 : 0;
+        if (data_voices == 0 && !wasapi_active) {
             /* Never inject artificial silence blocks into SDL3 when no voice has queued data. */
             if (was_active && active_voices > 0 && sink_ok && queued == 0)
                 stat_underruns++;
@@ -209,7 +212,7 @@ static void *xa_mixer_thread(void *arg)
             goto maybe_log;
         }
 
-        if (starved_cb && sink_ok && queued >= LOW_Q) {
+        if (starved_cb && !wasapi_active && sink_ok && queued >= LOW_Q) {
             /* Wait briefly for UE5's AudioMixerRenderThread to submit the next buffer
              * rather than draining dry and introducing silence gaps. */
             stat_waits++;
@@ -218,7 +221,7 @@ static void *xa_mixer_thread(void *arg)
             continue;
         }
 
-        if (data_voices == 1 && single_avail > 0 && single_avail < (uint32_t)N) {
+        if (!wasapi_active && data_voices == 1 && single_avail > 0 && single_avail < (uint32_t)N) {
             /* Emit exact remaining frames instead of zero-padding the tail of the block. */
             nframes = (int)single_avail;
         }
@@ -293,6 +296,10 @@ static void *xa_mixer_thread(void *arg)
         }
         pthread_mutex_unlock(&g_xamu);
 
+        /* Mix any active WASAPI stream (e.g. Gameloft VSS / FMOD) into the shared master mix
+         * so multi-client games never fight over the single AAudio/SDL3 audio stream. */
+        if (w64_wasapi_mix_add) w64_wasapi_mix_add(mix, nframes);
+
         for (int i = 0; i < nframes * 2; i++) {
             float x = mix[i];
             if (x > 1.0f) x = 1.0f; else if (x < -1.0f) x = -1.0f;
@@ -334,6 +341,11 @@ static void *xa_mixer_thread(void *arg)
         }
     }
     return NULL;
+}
+
+int w64_xaudio2_mixer_active(void)
+{
+    return __atomic_load_n(&g_mixer_started, __ATOMIC_ACQUIRE);
 }
 
 static void xa_start_mixer(void)

@@ -54,6 +54,18 @@ static void env_from_property(void)
 }
 
 static int g_rc = -1;
+extern void w64_dump_threads(void);
+extern void w64_slotstat_report(uint64_t frames);
+static void *watchdog_thread(void *arg)
+{
+    (void)arg;
+    for (int i = 0; i < 4; i++) {
+        sleep(10);
+        w64_dump_threads();
+        w64_slotstat_report(1);
+    }
+    return NULL;
+}
 static void *game_thread(void *arg)
 {
     (void)arg;
@@ -523,6 +535,10 @@ __attribute__((visibility("default"))) int SDL_main(int argc, char *argv[])
     pthread_attr_init(&at);
     pthread_attr_setstacksize(&at, 64u << 20);
     pthread_t th;
+    if (getenv("W64_WATCHDOG")) {
+        pthread_t wth;
+        if (pthread_create(&wth, NULL, watchdog_thread, NULL) == 0) pthread_detach(wth);
+    }
     if (pthread_create(&th, &at, game_thread, NULL)) { w64_log("[android] pthread_create failed"); return 1; }
 
     for (;;) {

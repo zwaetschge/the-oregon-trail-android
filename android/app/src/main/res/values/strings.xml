@@ -10,7 +10,9 @@
     <string name="cb_full_res">Full screen resolution (sharper, slower; otherwise max %1$d px wide)</string>
     <string name="status_data_found">Game data found (%1$s).</string>
     <string name="status_source_imported">imported</string>
+    <string name="status_source_sd">SD Card</string>
     <string name="status_source_hub">from Plum Hub</string>
+    <string name="cd_plum_logo">Ported by Plum Productions</string>
     <string name="status_no_data">No game data yet. Please import your PC installation.</string>
     <string name="status_jit_cache_cleared">JIT code cache cleared. Functions will recompile cleanly on next launch.</string>
     <string name="status_jit_cache_empty">empty</string>

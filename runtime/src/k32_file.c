@@ -56,6 +56,12 @@ static void ci_resolve(char *p)
 {
     struct stat st;
     if (!*p || lstat(p, &st) == 0) return;
+#ifdef __ANDROID__
+    /* Android /storage and /sdcard FUSE/exFAT mounts are already case-insensitive;
+     * walking component-by-component with opendir() over FUSE on thousands of missing
+     * loose-file probes stalls UE4 startup for minutes and hits EACCES on /Android/data. */
+    if (!strncmp(p, "/storage/", 9) || !strncmp(p, "/sdcard/", 8)) return;
+#endif
     char out[2048];
     size_t on = 0;
     const char *s = p;
