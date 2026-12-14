@@ -33,6 +33,7 @@ public class PadView extends View {
         new Btn("LS", LS, true), new Btn("RS", RS, true),
     };
     private final RectF toggle = new RectF();
+    private final View targetSurface;
     private boolean shown;
     private float lookX, lookY;
     static final float LOOK_GAIN = 1.0f;
@@ -64,8 +65,10 @@ public class PadView extends View {
         return false;
     }
 
-    public PadView(Context c) {
+    public PadView(Context c) { this(c, null); }
+    public PadView(Context c, View targetSurface) {
         super(c);
+        this.targetSurface = targetSurface;
         shown = !hasHardwareGamepad();
         stroke.setStyle(Paint.Style.STROKE);
         stroke.setStrokeWidth(3f);
@@ -152,8 +155,17 @@ public class PadView extends View {
             if (h != null) {
                 if (h == -1) { lx = 0; ly = 0; }
                 if (h == -2) {
-                    if (!rsMoved && e.getEventTime() - rsT0 < 300)
-                        OregonTrailActivity.nativeTap(e.getX(idx) / getWidth(), e.getY(idx) / getHeight());
+                    if (!rsMoved && e.getEventTime() - rsT0 < 300) {
+                        float nx, ny;
+                        if (targetSurface != null && targetSurface.getWidth() > 0 && targetSurface.getHeight() > 0) {
+                            nx = Math.max(0f, Math.min(1f, (e.getX(idx) - targetSurface.getLeft()) / targetSurface.getWidth()));
+                            ny = Math.max(0f, Math.min(1f, (e.getY(idx) - targetSurface.getTop()) / targetSurface.getHeight()));
+                        } else {
+                            nx = e.getX(idx) / Math.max(1, getWidth());
+                            ny = e.getY(idx) / Math.max(1, getHeight());
+                        }
+                        OregonTrailActivity.nativeTap(nx, ny);
+                    }
                 }
                 if (h >= 0) held &= ~btns[h].bits;
             }

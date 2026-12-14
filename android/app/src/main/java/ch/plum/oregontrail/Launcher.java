@@ -28,9 +28,11 @@ public class Launcher extends Activity {
     private static final int PICK_FOLDER = 1, PICK_PACK = 2, PICK_DRIVER = 3, PICK_EXPORT_LOG = 4;
     static final String PREFS = "oregontrail";
     static final String PREF_FULL_RES = "full_res";
+    static final String PREF_RES = "res_tier";
+    static final String PREF_ASPECT = "aspect_mode";
     private TextView status;
     private ProgressBar bar;
-    private Button play, importBtn, packBtn, clearJitBtn, driverBtn, importDrvBtn, removeDrvBtn, copyLogBtn, exportLogBtn;
+    private Button play, importBtn, packBtn, resBtn, aspectBtn, clearJitBtn, driverBtn, importDrvBtn, removeDrvBtn, copyLogBtn, exportLogBtn;
     private CustomDriverManager customDrivers;
     private android.os.ParcelFileDescriptor packFd;
     private GameImporter importer;
@@ -232,22 +234,23 @@ public class Launcher extends Activity {
         sub.setTextColor(Color.rgb(168, 184, 172));
         titleCol.addView(sub);
         header.addView(titleCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        col.addView(header);
 
+        // Centered Plum Productions banner (>= 180 dp height so https://github.com/zwaetschge is clearly legible)
         ImageView plumLogo = new ImageView(this);
         plumLogo.setImageResource(R.drawable.plum_productions_logo);
         plumLogo.setAdjustViewBounds(true);
         plumLogo.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        plumLogo.setMaxHeight(dp(64));
         plumLogo.setContentDescription(getString(R.string.cd_plum_logo));
         plumLogo.setOnClickListener(v -> {
             try {
                 startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/zwaetschge")));
             } catch (Exception ignored) { }
         });
-        LinearLayout.LayoutParams logoLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(64));
-        logoLp.leftMargin = dp(12);
-        header.addView(plumLogo, logoLp);
-        col.addView(header);
+        LinearLayout.LayoutParams logoLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(180));
+        logoLp.gravity = Gravity.CENTER_HORIZONTAL;
+        logoLp.bottomMargin = dp(12);
+        col.addView(plumLogo, logoLp);
 
         status = new TextView(this);
         status.setTextColor(Color.rgb(232, 238, 232));
@@ -277,14 +280,18 @@ public class Launcher extends Activity {
         row.addView(packBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.2f));
         col.addView(row);
 
-        CheckBox fullRes = new CheckBox(this);
-        fullRes.setText(getString(R.string.cb_full_res, OregonTrailActivity.RENDER_MAX));
-        fullRes.setTextColor(Color.rgb(232, 238, 232));
-        fullRes.setPadding(dp(4), dp(12), 0, 0);
-        fullRes.setChecked(getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(PREF_FULL_RES, false));
-        fullRes.setOnCheckedChangeListener((v, on) ->
-                getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(PREF_FULL_RES, on).apply());
-        col.addView(fullRes);
+        LinearLayout dispRow = new LinearLayout(this);
+        dispRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams dispLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        dispLp.topMargin = dp(10);
+        resBtn = new Button(this);
+        resBtn.setOnClickListener(v -> cycleResTier());
+        aspectBtn = new Button(this);
+        aspectBtn.setOnClickListener(v -> cycleAspectMode());
+        dispRow.addView(resBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        dispRow.addView(aspectBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        col.addView(dispRow, dispLp);
+        updateDisplayButtons();
 
         LinearLayout drvRow = new LinearLayout(this);
         drvRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -355,9 +362,50 @@ public class Launcher extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        updateDisplayButtons();
         updateJitCacheButton();
         updateDriverControls();
         if (play != null && importer == null) refresh();
+    }
+
+    private static final String[] RES_TIERS = { "720p", "900p", "1080p", "native", "540p" };
+    private static final int[] RES_LABELS = {
+            R.string.res_720p, R.string.res_900p, R.string.res_1080p, R.string.res_native, R.string.res_540p
+    };
+    private static final String[] ASPECT_MODES = { "auto", "4:3", "16:10", "16:9", "stretch" };
+    private static final int[] ASPECT_LABELS = {
+            R.string.aspect_auto, R.string.aspect_4_3, R.string.aspect_16_10, R.string.aspect_16_9, R.string.aspect_stretch
+    };
+
+    private void cycleResTier() {
+        android.content.SharedPreferences p = getSharedPreferences(PREFS, MODE_PRIVATE);
+        String cur = p.getString(PREF_RES, p.getBoolean(PREF_FULL_RES, false) ? "native" : "720p");
+        int idx = 0;
+        for (int i = 0; i < RES_TIERS.length; i++) if (RES_TIERS[i].equals(cur)) { idx = i; break; }
+        p.edit().putString(PREF_RES, RES_TIERS[(idx + 1) % RES_TIERS.length]).apply();
+        updateDisplayButtons();
+    }
+
+    private void cycleAspectMode() {
+        android.content.SharedPreferences p = getSharedPreferences(PREFS, MODE_PRIVATE);
+        String cur = p.getString(PREF_ASPECT, "auto");
+        int idx = 0;
+        for (int i = 0; i < ASPECT_MODES.length; i++) if (ASPECT_MODES[i].equals(cur)) { idx = i; break; }
+        p.edit().putString(PREF_ASPECT, ASPECT_MODES[(idx + 1) % ASPECT_MODES.length]).apply();
+        updateDisplayButtons();
+    }
+
+    private void updateDisplayButtons() {
+        if (resBtn == null || aspectBtn == null) return;
+        android.content.SharedPreferences p = getSharedPreferences(PREFS, MODE_PRIVATE);
+        String curRes = p.getString(PREF_RES, p.getBoolean(PREF_FULL_RES, false) ? "native" : "720p");
+        int rIdx = 0;
+        for (int i = 0; i < RES_TIERS.length; i++) if (RES_TIERS[i].equals(curRes)) { rIdx = i; break; }
+        resBtn.setText(getString(R.string.btn_resolution, getString(RES_LABELS[rIdx])));
+        String curAsp = p.getString(PREF_ASPECT, "auto");
+        int aIdx = 0;
+        for (int i = 0; i < ASPECT_MODES.length; i++) if (ASPECT_MODES[i].equals(curAsp)) { aIdx = i; break; }
+        aspectBtn.setText(getString(R.string.btn_aspect, getString(ASPECT_LABELS[aIdx])));
     }
 
     private void refresh() {

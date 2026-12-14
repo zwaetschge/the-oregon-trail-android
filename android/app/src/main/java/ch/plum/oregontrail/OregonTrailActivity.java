@@ -1,6 +1,7 @@
 package ch.plum.oregontrail;
 
 import android.content.SharedPreferences;
+import android.graphics.Color;
 import android.os.Bundle;
 import android.util.DisplayMetrics;
 import android.util.Log;
@@ -17,6 +18,9 @@ import org.libsdl.app.SDLActivity;
 public class OregonTrailActivity extends SDLActivity {
     /** Longest side of the render surface unless the player asked for full resolution. */
     static final int RENDER_MAX = 1280;
+    private int renderW = 1280, renderH = 720;
+    private String aspectMode = "auto";
+    private int layoutW = 0, layoutH = 0;
 
     @Override protected String[] getLibraries() {
         return new String[] { "SDL3", "main" };
@@ -30,11 +34,34 @@ public class OregonTrailActivity extends SDLActivity {
     static native void nativeTap(float x, float y);
     static native void nativeLook(float dx, float dy);
 
+    private void applySurfaceLayout(int cw, int ch) {
+        if (mSurface == null || renderW <= 0 || renderH <= 0) return;
+        RelativeLayout.LayoutParams lp;
+        if ("stretch".equals(aspectMode) || cw <= 0 || ch <= 0) {
+            lp = new RelativeLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+        } else {
+            double target = (double) renderW / (double) renderH;
+            double screen = (double) cw / (double) ch;
+            int vw, vh;
+            if (Math.abs(target - screen) < 0.008) {
+                vw = cw; vh = ch;
+            } else if (screen > target) {
+                vh = ch; vw = Math.max(1, (int) Math.round(ch * target));
+            } else {
+                vw = cw; vh = Math.max(1, (int) Math.round(cw / target));
+            }
+            lp = new RelativeLayout.LayoutParams(vw, vh);
+        }
+        lp.addRule(RelativeLayout.CENTER_IN_PARENT, RelativeLayout.TRUE);
+        mSurface.setLayoutParams(lp);
+        mSurface.getHolder().setFixedSize(renderW, renderH);
+        Log.i("OregonTrail", "render surface " + renderW + "x" + renderH + " aspect=" + aspectMode
+                + " container=" + cw + "x" + ch + " view=" + lp.width + "x" + lp.height);
+    }
+
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         if (mSurface == null) return;
-        if (mLayout != null)
-            mLayout.addView(new PadView(this), new RelativeLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         SharedPreferences prefs = getSharedPreferences(Launcher.PREFS, MODE_PRIVATE);
         CustomDriverManager drvMgr = new CustomDriverManager(this, prefs);
         String drvMode = drvMgr.getMode();
@@ -49,16 +76,43 @@ public class OregonTrailActivity extends SDLActivity {
             nativeSetenv("HP_VK_DRIVER_LIB", "");
             nativeSetenv("HP_VK_DRIVER_NAME", "");
         }
-        if (prefs.getBoolean(Launcher.PREF_FULL_RES, false)) return;
+
         DisplayMetrics dm = new DisplayMetrics();
         getWindowManager().getDefaultDisplay().getRealMetrics(dm);
-        int w = Math.max(dm.widthPixels, dm.heightPixels), h = Math.min(dm.widthPixels, dm.heightPixels);
-        if (w <= RENDER_MAX) return;
-        int sw = RENDER_MAX, sh = Math.round((float) h * RENDER_MAX / w / 16f) * 16;
-        Log.i("OregonTrail", "render surface " + sw + "x" + sh + " (display " + w + "x" + h + ")");
-        mSurface.setLayoutParams(new RelativeLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        mSurface.getHolder().setFixedSize(sw, sh);
-        nativeSetenv("W64_RENDER_SIZE", sw + "x" + sh);
+        int dispW = Math.max(dm.widthPixels, dm.heightPixels), dispH = Math.min(dm.widthPixels, dm.heightPixels);
+        if (dispW <= 0 || dispH <= 0) { dispW = 1280; dispH = 720; }
+        String resTier = prefs.getString(Launcher.PREF_RES, prefs.getBoolean(Launcher.PREF_FULL_RES, false) ? "native" : "720p");
+        aspectMode = prefs.getString(Launcher.PREF_ASPECT, "auto");
+        double targetAspect;
+        if ("4:3".equals(aspectMode)) targetAspect = 4.0 / 3.0;
+        else if ("16:10".equals(aspectMode)) targetAspect = 16.0 / 10.0;
+        else if ("16:9".equals(aspectMode)) targetAspect = 16.0 / 9.0;
+        else targetAspect = (double) dispW / (double) dispH;
+
+        int th;
+        if ("native".equals(resTier)) th = dispH;
+        else if ("1080p".equals(resTier)) th = 1080;
+        else if ("900p".equals(resTier)) th = 900;
+        else if ("540p".equals(resTier)) th = 540;
+        else th = 720;
+        renderW = Math.max(320, ((int) Math.round(th * targetAspect)) & ~1);
+        renderH = Math.max(240, th & ~1);
+
+        if (mLayout != null) {
+            mLayout.setBackgroundColor(Color.BLACK);
+            mLayout.addView(new PadView(this, mSurface), new RelativeLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            mLayout.addOnLayoutChangeListener((v, l, t, r, bot, ol, ot, or, ob) -> {
+                int cw = r - l, ch = bot - t;
+                if (cw > 0 && ch > 0 && (cw != layoutW || ch != layoutH)) {
+                    layoutW = cw; layoutH = ch;
+                    applySurfaceLayout(cw, ch);
+                }
+            });
+        }
+        applySurfaceLayout(dispW, dispH);
+        nativeSetenv("W64_RENDER_SIZE", renderW + "x" + renderH);
+        nativeSetenv("W64_SCREEN", renderW + "x" + renderH);
     }
 
     @Override protected void onDestroy() {

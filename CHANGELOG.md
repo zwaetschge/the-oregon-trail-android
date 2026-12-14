@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.2 (2026-12-14) — First-Class 4:3 / 16:10 / 31:27 / Ultrawide Aspect Ratio & Readable Plum Branding
+
+- **Aspect Ratio & Resolution Selectors (EN + DE):** Added `Resolution` (`720p | 900p | 1080p | Native | 540p`) and `Aspect Ratio` (`Auto (Device) | 4:3 | 16:10 | 16:9 | Stretch`) with dynamic aspect-aware width computation (no hardcoded 16:9).
+- **Centered Letterbox/Pillarbox & 1:1 Touch:** Centered `SDLSurface` (`CENTER_IN_PARENT`) on a black background synced to `OnLayoutChangeListener`, and mapped `PadView` taps 1:1 relative to `mSurface` bounds.
+- **Full DXGI / `EnumDisplaySettings` Mode List:** Exposed dynamic `renderW×renderH` first plus standard 4:3, 16:10, 3:2, and 16:9 modes in `runtime/src/user32.c` (`w64_user32_mode`, shared with DXVK `hp_wsi.cpp`).
+- **Plum Productions Branding:** Updated to the trimmed transparent `1086×933` PNG rendered at `180 dp` centered banner height so `https://github.com/zwaetschge` is clearly legible.
+
 ## 0.1.1 (2026-12-13) — Galaxy Tab S8 Ultra Hardware Verification & Adreno 730 Fixes
 
 - **Real ARM64 Android Hardware Verified (Samsung Galaxy Tab S8 Ultra `SM-X900`, Adreno 730, Android 16):**

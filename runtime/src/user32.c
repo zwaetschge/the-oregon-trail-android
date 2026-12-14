@@ -537,19 +537,20 @@ static void EnumDisplayMonitors_(CPU *c)
  * on Android). A single 16:10 mode made House Party's own resolution list come out empty, and the
  * game then asked for 1x1. Shared with DXGI (gfx/dxvk/hp_wsi.cpp, w64_user32_mode). */
 static const uint16_t g_modes[][2] = {
-    { 800, 600 }, { 1024, 768 }, { 1280, 720 }, { 1280, 800 }, { 1366, 768 }, { 1440, 900 }, { 1600, 900 },
-    { 1680, 1050 }, { 1920, 1080 }, { 1920, 1200 }, { 2560, 1440 }, { 2560, 1600 }, { 3840, 2160 },
+    /* 4:3 */   { 640, 480 }, { 720, 540 }, { 800, 600 }, { 960, 720 }, { 1024, 768 }, { 1200, 900 }, { 1280, 960 }, { 1440, 1080 }, { 1600, 1200 },
+    /* 16:10 */ { 864, 540 }, { 1152, 720 }, { 1280, 800 }, { 1440, 900 }, { 1680, 1050 }, { 1920, 1200 }, { 2560, 1600 },
+    /* 3:2 */   { 810, 540 }, { 1080, 720 }, { 1350, 900 }, { 1620, 1080 },
+    /* 16:9 */  { 960, 540 }, { 1280, 720 }, { 1366, 768 }, { 1600, 900 }, { 1920, 1080 }, { 2560, 1440 }, { 3840, 2160 },
 };
 int w64_user32_mode(int i, int *w, int *h)
 {
     screen_init();
-    int n = 0, have_screen = 0;
+    if (i == 0 && g_sw >= 320 && g_sh >= 200) { *w = g_sw; *h = g_sh; return 1; }
+    int n = (g_sw >= 320 && g_sh >= 200) ? 1 : 0;
     for (size_t k = 0; k < sizeof g_modes / sizeof *g_modes; k++) {
-        if (g_modes[k][0] > g_sw || g_modes[k][1] > g_sh) continue;
-        if (g_modes[k][0] == g_sw && g_modes[k][1] == g_sh) have_screen = 1;
+        if (g_modes[k][0] == g_sw && g_modes[k][1] == g_sh) continue;
         if (n++ == i) { *w = g_modes[k][0]; *h = g_modes[k][1]; return 1; }
     }
-    if (!have_screen && n == i) { *w = g_sw; *h = g_sh; return 1; }
     return 0;
 }
 static void fill_devmode(uint64_t d, int wide, int w, int h)
